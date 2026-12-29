@@ -1,0 +1,424 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// --- Admin ------------------------------------------------------------
+
+model User {
+  id                     String    @id @default(cuid())
+  email                  String    @unique
+  passwordHash           String
+  name                   String?
+  role                   Role      @default(ADMIN)
+  passwordResetToken     String?   @unique
+  passwordResetExpires   DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+}
+
+enum Role {
+  OWNER
+  CO_FOUNDER
+  MANAGERIAL
+  ADMIN
+}
+
+// Records sensitive account-management actions (create/remove/reset an
+// admin or customer account) so the Owner can review what Co-founders and
+// Managerial Admins have done. Snapshotted (actor/target as plain text,
+// not relations) so entries stay meaningful even after the actor or target
+// account is later deleted.
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorName   String
+  actorEmail  String
+  actorRole   Role
+  action      String
+  targetLabel String
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([actorRole])
+}
+
+// --- Products & Categories ---------------------------------------------
+
+model Category {
+  id        String    @id @default(cuid())
+  name      String
+  slug      String    @unique
+  order     Int       @default(0)
+  products  Product[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Product {
+  id               String        @id @default(cuid())
+  name             String
+  slug             String        @unique
+  productCode      String?       @unique
+  casNumber        String?
+  molecularFormula String?
+  molecularWeight  String?
+  molecularWeightValue Float?
+  smiles           String?
+  inchi            String?
+  description      String
+  applications     String?
+  specifications   String?
+  // Comma-separated hazard codes from the fixed GHS pictogram set (see
+  // src/lib/hazards.ts) -- same free-form-list convention as keywords, but
+  // validated against a closed set rather than arbitrary text.
+  hazardPictograms String?
+  storageConditions String?
+  keywords         String?
+  seoTitle         String?
+  seoDescription   String?
+  status           ProductStatus @default(DRAFT)
+  categoryId       String
+  category         Category      @relation(fields: [categoryId], references: [id])
+  media            Media[]
+  downloads        Download[]
+  inquiries        Inquiry[]
+  inquiryItems     InquiryItem[] @relation("InquiryItemProduct")
+  savedBy          SavedProduct[]
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@index([name])
+  @@index([casNumber])
+  @@index([molecularWeightValue])
+}
+
+enum ProductStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+// --- Resources / articles (SEO content marketing, separate from product
+// data) -----------------------------------------------------------------
+
+model Article {
+  id             String        @id @default(cuid())
+  title          String
+  slug           String        @unique
+  excerpt        String?
+  body           String
+  status         ProductStatus @default(DRAFT)
+  seoTitle       String?
+  seoDescription String?
+  publishedAt    DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+}
+
+// --- Customer accounts (optional — public browsing never requires login) --
+
+model Customer {
+  id                   String            @id @default(cuid())
+  email                String            @unique
+  passwordHash         String
+  name                 String
+  company              String?
+  phone                String?           @unique
+  passwordResetToken   String?           @unique
+  passwordResetExpires DateTime?
+  sessions             CustomerSession[]
+  inquiries            Inquiry[]
+  savedProducts        SavedProduct[]
+  addresses            Address[]
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+}
+
+// A customer's saved address book -- asked for once at Accept time (not at
+// inquiry submission, which would add friction to a casual "what's your
+// price" ask) and reusable across every future order. Orders reference one
+// of these by id rather than duplicating the address onto the Inquiry;
+// editing a saved address after it was used on a past order updates that
+// order's on-screen address too, same tradeoff already made for the
+// company letterhead (current Settings state, not a per-document snapshot).
+model Address {
+  id           String    @id @default(cuid())
+  customerId   String
+  customer     Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  // A short name the customer picks to tell addresses apart when they have
+  // more than one, e.g. "Head Office" vs "Warehouse - Gujarat".
+  label        String
+  contactName  String
+  contactPhone String
+  line1        String
+  line2        String?
+  city         String
+  state        String
+  postalCode   String
+  country      String
+  isDefault    Boolean   @default(false)
+  inquiries    Inquiry[]
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model SavedProduct {
+  id         String   @id @default(cuid())
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@unique([customerId, productId])
+}
+
+model CustomerSession {
+  id         String   @id @default(cuid())
+  token      String   @unique
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+}
+
+// --- Inquiries -----------------------------------------------------------
+
+model Inquiry {
+  id          String        @id @default(cuid())
+  name        String
+  company     String?
+  email       String
+  phone       String?
+  // Detected from the visitor's IP at submission time (Vercel geo header),
+  // pre-filled into an editable dropdown -- see src/lib/geo.ts.
+  country     String?
+  message     String
+  status      InquiryStatus @default(NEW)
+  productId   String?
+  product     Product?      @relation(fields: [productId], references: [id])
+  items       InquiryItem[]
+  customerId  String?
+  customer    Customer?     @relation(fields: [customerId], references: [id])
+  messages    InquiryMessage[]
+  // The customer's response to whatever's been discussed in the thread --
+  // separate from `status`, which is the admin's own workflow stage. Accept
+  // doesn't auto-advance status to ORDERED; an admin still confirms that
+  // manually once terms are actually locked in.
+  customerResponse InquiryCustomerResponse @default(PENDING)
+  // Lets a guest (no Customer account) view the thread and respond via a
+  // one-click emailed link rather than requiring sign-in. Set once at
+  // creation for every inquiry, used or not.
+  guestAccessToken String? @unique
+  // Manually tracked by admins once an order is confirmed offline -- this
+  // site has no payment gateway. totalAmount is the agreed order value;
+  // payments are individual installments recorded against it, entered as
+  // they come in rather than all at once.
+  totalAmount Float?
+  payments    Payment[]
+  // Set when the customer accepts -- picked from their saved address book
+  // (or added fresh) at that moment, not asked for any earlier, since it's
+  // not needed until there's an actual order to ship.
+  shippingAddressId String?
+  shippingAddress   Address? @relation(fields: [shippingAddressId], references: [id])
+  // Captured at the moment of Accept -- a typed full name plus an explicit
+  // checkbox, the lightweight equivalent of a signature. What they agreed to
+  // is snapshotted here too (not just read live off the message) so this
+  // stays an accurate record even if the quote is later edited or the quote
+  // reference is reused for display -- proof of exactly what was shown to
+  // them when they clicked accept.
+  agreementAcceptedByName String?
+  agreementAcceptedAt     DateTime?
+  agreementAcceptedIp     String?
+  agreementQuoteReference String?
+  agreementQuotedAmount   Float?
+  agreementTerms          String?
+  // Set once an admin has reviewed and dismissed the "same email, different
+  // company" flag for this specific inquiry (see companiesByEmail in
+  // src/lib/company-flags.ts). A note is required to resolve it, kept here
+  // as the audit trail for that judgment call.
+  companyFlagNote       String?
+  companyFlagResolvedAt DateTime?
+  companyFlagResolvedBy String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+}
+
+// A single installment recorded against an Inquiry's totalAmount. Overall
+// payment status (unpaid/partial/paid) and per-payment labels ("Partial
+// payment 1", "Final payment") are derived at render time from the running
+// total across these rows, not stored.
+model Payment {
+  id        String   @id @default(cuid())
+  inquiryId String
+  inquiry   Inquiry  @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  amount    Float
+  note      String?
+  paidAt    DateTime @default(now())
+  createdAt DateTime @default(now())
+}
+
+enum InquiryStatus {
+  NEW
+  IN_PROGRESS
+  ORDERED
+  RESOLVED
+  CLOSED
+}
+
+enum InquiryCustomerResponse {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+enum MessageSender {
+  ADMIN
+  CUSTOMER
+}
+
+// Managerial Admin and Staff Admin can't send a quote straight to a
+// customer -- it lands PENDING until a Co-founder or Owner reviews it.
+// null means the message never needed approval at all (a plain reply, or a
+// quote an Owner/Co-founder sent directly).
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// A single message in the back-and-forth on an Inquiry, either direction.
+// Kept separate from Inquiry.message (the original submission) so that stays
+// an immutable record of what the customer first asked.
+model InquiryMessage {
+  id         String        @id @default(cuid())
+  inquiryId  String
+  inquiry    Inquiry       @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  sender     MessageSender
+  senderName String
+  // Snapshotted at send time (ADMIN messages only) so a reply's letterhead
+  // always reflects who actually held that role the day it was sent, even
+  // if that person's role changes or they leave later. For an approved quote
+  // this becomes the *approver* -- they're the one accountable for what
+  // actually went out, especially if they edited it on review.
+  senderRole Role?
+  // Set only when this reply is quoting a price -- also mirrored onto
+  // Inquiry.totalAmount at send time so the two never drift apart.
+  quotedAmount Float?
+  // Shown as its own labeled section on the quote document (e.g. "50%
+  // advance, balance before shipment · FOB Hyderabad") -- kept separate
+  // from body/notes because every real B2B quotation format presents
+  // payment/delivery terms distinctly, not buried in prose.
+  terms      String?
+  // Stored (not just recomputed on render) so it's actually searchable --
+  // "search by reference number" needs a real indexed column, not a value
+  // that only exists inside a rendered document. Only ever set once a quote
+  // is actually sent (never for a PENDING or REJECTED draft).
+  quoteReference String? @unique
+  body       String
+  createdAt  DateTime      @default(now())
+
+  approvalStatus ApprovalStatus?
+  // Who actually drafted the quote, kept distinct from senderName/senderRole
+  // once approved so the audit trail still shows both "who wrote it" and
+  // "who signed off on it" even after the latter overwrites the former.
+  // Email is stored (not just looked up by name later) because names aren't
+  // unique and this is how the drafter gets notified of the review outcome.
+  draftedByName  String?
+  draftedByRole  Role?
+  draftedByEmail String?
+  reviewedByName String?
+  reviewedByRole Role?
+  reviewedAt     DateTime?
+  // Required on rejection -- the reason the drafter needs in order to fix
+  // and resubmit, not just a silent bounce.
+  rejectionNote  String?
+
+  @@index([inquiryId])
+  @@index([approvalStatus])
+}
+
+// Line items for a cart-style submission (multiple products in one inquiry).
+// The standalone productId above still covers a single-product inquiry from
+// a product detail page or the general Contact form.
+model InquiryItem {
+  id        String        @id @default(cuid())
+  inquiryId String
+  inquiry   Inquiry       @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product       @relation("InquiryItemProduct", fields: [productId], references: [id])
+  quantity  Float
+  unit      UnitOfMeasure @default(KG)
+  createdAt DateTime      @default(now())
+}
+
+enum UnitOfMeasure {
+  KG
+  G
+  MG
+  L
+  ML
+  MT
+}
+
+// --- Media & Downloads -----------------------------------------------------
+
+model Media {
+  id        String    @id @default(cuid())
+  url       String
+  filename  String
+  type      MediaType
+  productId String?
+  product   Product?  @relation(fields: [productId], references: [id])
+  createdAt DateTime  @default(now())
+}
+
+enum MediaType {
+  IMAGE
+  THUMBNAIL
+  DOCUMENT
+}
+
+model Download {
+  id        String   @id @default(cuid())
+  label     String
+  url       String
+  fileType  String
+  productId String?
+  product   Product? @relation(fields: [productId], references: [id])
+  createdAt DateTime @default(now())
+}
+
+// --- Content (About/Services/Contact pages, site-wide config) -------------
+
+model Page {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  title     String
+  content   Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Setting {
+  id    String @id @default(cuid())
+  key   String @unique
+  value Json
+}
+
+model NavigationItem {
+  id       String           @id @default(cuid())
+  label    String
+  href     String
+  order    Int              @default(0)
+  parentId String?
+  parent   NavigationItem?  @relation("NavChildren", fields: [parentId], references: [id])
+  children NavigationItem[] @relation("NavChildren")
+}

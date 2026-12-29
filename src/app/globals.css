@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+@theme {
+  /* --- Brand color --- */
+  --color-primary: #2a3a6b;
+  --color-primary-hover: #223058;
+  --color-primary-active: #1a2544;
+  --color-primary-soft: #e4e7f0;
+
+  /* --- Secondary accents (section color-blocking) --- */
+  --color-teal: #1b6e66;
+  --color-teal-hover: #155650;
+  --color-teal-soft: #e0efec;
+  --color-amber: #a8551c;
+  --color-amber-hover: #874416;
+  --color-amber-soft: #f4e6d8;
+
+  /* --- Sapphire: scientific/diagram line-art accent only, distinct from the
+     navy brand color and teal capability color -- never used for buttons,
+     nav, or section fills, only molecular/technical illustration. --- */
+  --color-sapphire: #1e4d7b;
+  --color-sapphire-soft: #e2ebf3;
+
+  /* --- Neutrals (warm) --- */
+  --color-ink: #1e1c17;
+  --color-ink-soft: #5c584f;
+  --color-ink-faint: #948e80;
+  --color-surface: #fbfaf6;
+  --color-bg: #f5f4ee;
+  --color-border: #ddd9cd;
+  --color-border-strong: #c9c3b3;
+
+  /* --- Semantic --- */
+  --color-success: #2f7d5a;
+  --color-warning: #b5651f;
+  --color-error: #b3261e;
+  --color-info: #2563a8;
+
+  /* --- Type --- */
+  --font-sans: var(--font-plex-sans);
+  --font-mono: var(--font-plex-mono);
+  --font-serif: var(--font-newsreader);
+
+  /* --- Radius --- */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 14px;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+}
+
+/* Continuous horizontal belt (homepage catalogue strip). Content is
+   rendered twice back-to-back so -50% is exactly one full set wide,
+   regardless of item count or pixel width -- no JS measurement needed. */
+@keyframes marquee-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-marquee {
+  animation: marquee-scroll 45s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee {
+    animation: none;
+  }
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm 16mm;
+  }
+}
