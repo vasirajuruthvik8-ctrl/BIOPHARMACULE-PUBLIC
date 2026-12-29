@@ -13,10 +13,5 @@ Live site: https://biopharmacule.com
 ## Built with
 Next.js, TypeScript, Prisma and PostgreSQL
 
-## Run locally
-1. `npm install`
-2. Copy `.env.example` to `.env` and fill in your own values
-3. `npx prisma migrate dev`
-4. `npm run dev`
-5. Open http://localhost:3000
+
 
